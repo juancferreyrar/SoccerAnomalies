@@ -8,8 +8,9 @@ Original file is located at
 """
 
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
-from scipy.stats import chi2
+from scipy.stats import chi2, skew
 
 from data_load import load_data
 from methods import (
