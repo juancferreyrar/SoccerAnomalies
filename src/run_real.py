@@ -314,6 +314,98 @@ print(pl[pl['Transfered?']][['Player', 'Squad', 'Min']].head(10))
 
 team_counts = pl.groupby('Squad').size()
 
+
+features = {
+    "FW": ["G-PK_p90", "Ast_p90", "Sh_p90", "SoT_p90", "Off_p90"],
+    "MF": ["Ast_p90", "Sh_p90", "TklW_p90", "Int_p90", "Crs_p90"],
+    "DF": ["TklW_p90", "Int_p90", "Fls_p90", "Crs_p90", "Fld_p90"]
+}
+
+alpha = 0.01
+tau = chi2.ppf(1 - alpha, 5)
+
+def compare_model(x):
+    mu = np.mean(x, axis=0)
+    centered = x - mu
+    sigma = np.dot(centered.T, centered) / len(x)
+    sigma_inv = np.linalg.inv(sigma)
+
+    d2 = np.sum(np.dot(centered, sigma_inv) * centered, axis=1)
+
+    return d2, np.linalg.cond(sigma)
+
+
+summary = []
+fig, axes = plt.subplots(3, 2, figsize=(12, 14))
+
+for row, pos in enumerate(["FW", "MF", "DF"]):
+    players = pl[pl["Primary_Pos"] == pos].copy()
+    x = players[features[pos]].to_numpy(dtype=float)
+    d2_raw, cond_raw = compare_model(x)
+    x_log = np.log1p(x)
+    d2_log, cond_log = compare_model(x_log)
+    skew_raw = np.mean(np.abs(skew(x, axis=0)))
+    skew_log = np.mean(np.abs(skew(x_log, axis=0)))
+    flags_raw = d2_raw > tau
+    flags_log = d2_log > tau
+
+    changed = np.sum(flags_raw != flags_log)
+    n = len(x)
+    prob = (np.arange(1, n + 1) - 0.5) / n
+    theoretical = chi2.ppf(prob, 5)
+
+    for col, (d2, name) in enumerate([
+        (d2_raw, "Original"),
+        (d2_log, "Log-transformed")
+    ]):
+        ax = axes[row, col]
+        observed = np.sort(d2)
+
+        ax.scatter(theoretical, observed, s=12, alpha=0.7)
+
+        limit = max(np.max(theoretical), np.max(observed))
+        ax.plot([0, limit], [0, limit], "r--")
+
+        ax.set_title(pos + " - " + name)
+        ax.set_xlabel("Theoretical Chi-Squared Quantiles")
+        ax.set_ylabel("Observed Squared Distances")
+
+    summary.append({
+        "Position": pos,
+        "Players": n,
+        "Original Flags": np.sum(flags_raw),
+        "Log Flags": np.sum(flags_log),
+        "Changed Flags": changed,
+        "Original Skewness": skew_raw,
+        "Log Skewness": skew_log,
+        "Original Condition": cond_raw,
+        "Log Condition": cond_log
+    })
+
+    print("\n", pos)
+    print("Original flagged:", np.sum(flags_raw))
+    print("Log flagged:", np.sum(flags_log))
+    print("Players whose classification changed:", changed)
+
+    results = players[["Player", "Squad"]].copy()
+    results["Original D2"] = d2_raw
+    results["Log D2"] = d2_log
+    results["Original Flag"] = flags_raw
+    results["Log Flag"] = flags_log
+
+    print("\nTop 5 anomalies after log transformation:")
+    print(results.sort_values("Log D2", ascending=False)
+          .head(5).to_string(index=False))
+
+plt.tight_layout()
+plt.show()
+
+comparison = pd.DataFrame(summary)
+
+print("\nFINAL COMPARISON")
+print(comparison.round(4).to_string(index=False))
+
+
 print("Number of clubs:", len(team_counts))
 print("Average players per club:", team_counts.mean())
 print("Maximum players from one club:", team_counts.max())
